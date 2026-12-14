@@ -1,35 +1,59 @@
-import glob, os, re
+import glob, os, re, sys
 from collections import defaultdict, deque
 import numpy as np
 import pandas as pd
 
 RAW_DIR = "data/raw/tml"
-OUT_PATH = "data/processed/features.parquet"
 ROUND_ORDER = {"R128": 1, "R64": 2, "R32": 3, "R16": 4, "RR": 4, "QF": 5, "SF": 6,
                "BR": 6, "3rd/4th": 6, "F": 7}
-EXCLUDED_EVENTS = r"Laver Cup|Next Gen"   # exhibition / non-standard scoring
-TEAM_EVENTS = r"Davis Cup|World Team Cup|World Team Championship|United Cup|ATP Cup"
+
+# Each tour's data has its own file names, team events and best available workload measure
+TOURS = {
+    "atp": dict(pattern=r"\d{4}\.csv", excluded=r"Laver Cup|Next Gen",
+                team=r"Davis Cup|World Team Cup|World Team Championship|United Cup|ATP Cup",
+                workload="minutes"),
+    "wta": dict(pattern=r"\d{4}_wta\.csv", excluded=None,
+                team=r"Fed Cup|BJK Cup|Billie Jean King Cup|Hopman Cup|United Cup",
+                workload="sets"),   # WTA match durations are missing before 2016, so count sets instead
+}
+TOUR, CFG = "atp", TOURS["atp"]
+
+
+def configure(tour):
+    """Pick the tour (atp or wta) for everything that follows."""
+    global TOUR, CFG
+    TOUR, CFG = tour.lower(), TOURS[tour.lower()]
+
+
+def out_dir():
+    return f"data/processed/{TOUR}"
+
+
+def match_load(r):
+    """Workload of one match: minutes (ATP) or sets (WTA), 0 when unknown."""
+    return 0 if pd.isna(r.load) else r.load
 
 
 def load_matches():
     files = sorted(f for f in glob.glob(f"{RAW_DIR}/*.csv")
-                   if re.fullmatch(r"\d{4}\.csv", os.path.basename(f))
+                   if re.fullmatch(CFG["pattern"], os.path.basename(f))
                    and int(os.path.basename(f)[:4]) >= 1990)
     m = pd.concat([pd.read_csv(f, low_memory=False) for f in files], ignore_index=True)
     m = m.dropna(subset=["winner_id", "loser_id"])
-    m = m[~m.tourney_name.str.contains(EXCLUDED_EVENTS, case=False, na=False)].copy()
+    if CFG["excluded"]:
+        m = m[~m.tourney_name.str.contains(CFG["excluded"], case=False, na=False)].copy()
     for col in ["winner_id", "loser_id", "tourney_id", "tourney_level"]:
-        m[col] = m[col].astype(str)
+        m[col] = m[col].astype(str).str.replace(r"\.0$", "", regex=True)
     m["tourney_date"] = pd.to_datetime(m.tourney_date.astype(str), format="%Y%m%d")
     m["surface"] = m.surface.fillna("Unknown")
     m["round_order"] = m["round"].map(ROUND_ORDER).fillna(0)
     score = m.score.astype(str)
     m["walkover"] = score.str.contains("W/O", case=False)
     m["retired"] = score.str.contains("RET", case=False)
-    m["team_event"] = (m.tourney_level == "D") | m.tourney_name.str.contains(
-        TEAM_EVENTS, case=False, na=False)
+    m["team_event"] = (m.tourney_level == "D") | m.tourney_name.str.contains(CFG["team"], case=False, na=False)
+    m["sets"] = score.str.findall(r"\b\d+-\d+").str.len()   # "6-4 7-6(5)" counts as 2 sets
+    m["load"] = m.minutes if CFG["workload"] == "minutes" else m.sets
     return m.sort_values(["tourney_date", "tourney_id", "round_order", "match_num"]).reset_index(drop=True)
-
 
 # ---------- Running state for every player ----------
 def k_factor(n):
@@ -107,6 +131,8 @@ def update(w, l, d, s, t, minutes, walkover, retired):
 
 
 def main():
+    configure(sys.argv[1] if len(sys.argv) > 1 else "atp")
+    print(f"Building features for {TOUR.upper()} (workload measured in {CFG['workload']})")
     m = load_matches()
     print(f"{len(m):,} matches loaded")
 
@@ -125,7 +151,7 @@ def main():
             rec.update({prefix + k: v for k, v in player_state(p, d, s, t).items()})
             rec.update({prefix + k: v for k, v in h2h_wins(p, o, d, s).items()})
         records.append(rec)
-        minutes = 0 if pd.isna(r.minutes) else r.minutes
+        minutes = match_load(r)
         update(w, l, d, s, t, minutes, r.walkover, r.retired)
 
     # Randomly assign who is player A and player B
@@ -141,8 +167,8 @@ def main():
     out = pd.concat([out, pd.DataFrame(ab)], axis=1)
     out["a_won"] = (~swap).astype(int)
 
-    os.makedirs("data/processed", exist_ok=True)
-    out.to_parquet(OUT_PATH, index=False)
+    os.makedirs(out_dir(), exist_ok=True)
+    out.to_parquet(f"{out_dir()}/features.parquet", index=False)
     usable = out[~out.walkover & ~out.team_event]
     print(f"Saved {len(out):,} rows ({len(usable):,} usable for training). "
           f"Player A won {out.a_won.mean():.1%}")

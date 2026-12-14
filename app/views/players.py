@@ -2,8 +2,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 import style
-from data_utils import load
-from wiki import wiki_summary, atp_url
+from data_utils import current_tour, load
+from wiki import wiki_summary, tour_profile_url
 
 players = load("players").set_index("id")
 yearly, elo_m = load("yearly"), load("elo_monthly")
@@ -49,7 +49,8 @@ with right:
     b1, b2, _ = st.columns([1, 1, 2])
     if wiki:
         b1.link_button("Wikipedia ↗", wiki["content_urls"]["desktop"]["page"], width="stretch")
-    b2.link_button("ATP profile ↗", atp_url(p["name"], pid), width="stretch")
+    tour = current_tour().upper()
+    b2.link_button(f"{tour} profile ↗", tour_profile_url(p["name"], pid, tour), width="stretch")
     if wiki:
         st.caption("Bio and photo from Wikipedia")
 
@@ -81,7 +82,7 @@ with left:
     style.section("Win rate by year")
     y = yearly[yearly.id == pid].assign(win_rate=lambda d: d.wins / d.matches)
     fig = go.Figure(go.Scatter(x=y.year, y=y.win_rate, mode="lines+markers", fill="tozeroy",
-                    fillcolor="rgba(0,113,227,0.07)",
+                    fillcolor=style.FILL,
                     line=dict(color=style.BLUE, width=3), marker=dict(size=7),
                     customdata=y[["wins", "matches"]].values,
                     hovertemplate="%{x}: %{y:.0%} (%{customdata[0]} of %{customdata[1]})<extra></extra>"))
@@ -91,7 +92,7 @@ with right:
     style.section("Elo journey")
     e = elo_m[elo_m.id == pid]
     fig = go.Figure(go.Scatter(x=e.month, y=e.elo, mode="lines", fill="tozeroy",
-                            fillcolor="rgba(0,113,227,0.07)", line=dict(color=style.BLUE, width=3),
+                            fillcolor=style.FILL, line=dict(color=style.BLUE, width=3),
                             hovertemplate="%{x|%b %Y}: %{y:,.0f}<extra></extra>"))
     fig.add_trace(go.Scatter(x=[p.peak_date], y=[p.peak_elo], mode="markers+text", text=["Peak"],
                              textposition="top center", marker=dict(size=11, color=style.ORANGE),

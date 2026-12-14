@@ -20,10 +20,16 @@ def wiki_summary(name):
     return None
 
 
-def atp_url(name, pid):
+def _slug(name):
     slug = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", slug).strip("-")
-    return f"https://www.atptour.com/en/players/{slug}/{pid.lower()}/overview"
+    return re.sub(r"[^a-z0-9]+", "-", slug).strip("-")
+
+
+def tour_profile_url(name, pid, tour):
+    """Official ATP or WTA profile page for a player."""
+    if tour.upper() == "WTA":
+        return f"https://www.wtatennis.com/players/{pid}/{_slug(name)}"
+    return f"https://www.atptour.com/en/players/{_slug(name)}/{pid.lower()}/overview"
 
 
 def photo_url(name):

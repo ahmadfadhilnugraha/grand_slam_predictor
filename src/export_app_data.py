@@ -1,22 +1,25 @@
-import os, shutil
+import os, shutil, sys
 import pandas as pd
 import build_features as bf
 
-OUT = "app/data"
+TOUR = (sys.argv[1] if len(sys.argv) > 1 else "atp").lower()
+OUT = f"app/data/{TOUR}"
 ACTIVE_SINCE = "2026-01-01"
 MIN_MATCHES = 30
 SURFACES = ["Hard", "Clay", "Grass"]
+LEGENDS = {"atp": ["Novak Djokovic", "Rafael Nadal", "Roger Federer"],
+           "wta": ["Serena Williams", "Venus Williams", "Justine Henin"]}
 
 
 def main():
+    bf.configure(TOUR)
     m = bf.load_matches()
 
     # Replay history to get final ratings and an Elo history for every player
     elo_rows = []
     for r in m.itertuples(index=False):
-        minutes = 0 if pd.isna(r.minutes) else r.minutes
         bf.update(r.winner_id, r.loser_id, r.tourney_date, r.surface, r.tourney_id,
-                  minutes, r.walkover, r.retired)
+                  bf.match_load(r), r.walkover, r.retired)
         if not r.walkover:
             elo_rows.append((r.tourney_date, r.winner_id, bf.elo[r.winner_id]))
             elo_rows.append((r.tourney_date, r.loser_id, bf.elo[r.loser_id]))
@@ -94,15 +97,15 @@ def main():
     rivals.to_parquet(f"{OUT}/rivals.parquet", index=False)
 
     # Assets for the match predictor and the track-record page
-    shutil.copy("models/match_model.joblib", f"{OUT}/match_model.joblib")
+    shutil.copy(f"models/{TOUR}/match_model.joblib", f"{OUT}/match_model.joblib")
     for kind in ["players", "h2h"]:
-        shutil.copy(f"data/processed/snapshot_20270117_{kind}.parquet", f"{OUT}/snapshot_{kind}.parquet")
-    shutil.copy("reports/backtest_slams.csv", f"{OUT}/backtest_slams.csv")
+        shutil.copy(f"data/processed/{TOUR}/snapshot_20270117_{kind}.parquet", f"{OUT}/snapshot_{kind}.parquet")
+    shutil.copy(f"reports/{TOUR}/backtest_slams.csv", f"{OUT}/backtest_slams.csv")
 
-    print(f"{len(players):,} players exported ({players.active.sum()} active since {ACTIVE_SINCE})\n")
+    print(f"{TOUR.upper()}: {len(players):,} players exported ({players.active.sum()} active since {ACTIVE_SINCE})\n")
     top = players[players.active].sort_values("elo", ascending=False).head(10)
     print(top[["name", "elo", "elo_hard", "titles", "slam_titles", "win_rate"]].round(2).to_string(index=False))
-    legends = players[players.name.isin(["Novak Djokovic", "Rafael Nadal", "Roger Federer"])]
+    legends = players[players.name.isin(LEGENDS[TOUR])]
     print("\n", legends[["name", "titles", "slam_titles", "win_rate", "peak_elo"]].round(2).to_string(index=False))
 
 

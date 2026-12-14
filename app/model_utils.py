@@ -18,8 +18,13 @@ GROUPS = {
 
 
 @st.cache_resource
+def _bundle(tour):
+    return joblib.load(DATA / tour / "match_model.joblib")
+
+
 def bundle():
-    return joblib.load(DATA / "match_model.joblib")
+    from data_utils import current_tour
+    return _bundle(current_tour())
 
 
 def smooth(a, b):

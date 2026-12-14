@@ -2,7 +2,7 @@ import plotly.graph_objects as go
 import streamlit as st
 import style
 from wiki import photo_url
-from data_utils import load
+from data_utils import current_tour, load
 
 SURFACE = {"Australian Open": "Hard", "Roland Garros": "Clay", "Wimbledon": "Grass", "US Open": "Hard"}
 SHORT = {"Australian Open": "AO", "Roland Garros": "RG", "Wimbledon": "WIM", "US Open": "USO"}
@@ -28,11 +28,17 @@ c[2].markdown(style.stat(f"{bt.match_acc.mean():.0%}", "of Slam matches called c
 c[3].markdown(style.stat(f"{(bt.champ_rank == 1).sum()}/{n}", "won by the model's favorite"), unsafe_allow_html=True)
 
 # ---------- Calibration at tournament level ----------
-expected = bt.fav_prob.sum()
+expected, won = bt.fav_prob.sum(), int((bt.champ_rank == 1).sum())
+if won > expected + 1:
+    verdict = ("Favorites won a little more often than expected, so if anything the model is slightly "
+               "cautious about dominant players.")
+elif won < expected - 1:
+    verdict = "Favorites won less often than expected, so the model is somewhat overconfident in them."
+else:
+    verdict = "That's very close, so the model's confidence matches reality."
 style.section("Are the probabilities honest?",
-              f"Adding up the favorites' title chances, they were expected to win about "
-              f"<b>{expected:.1f} of {n}</b> Slams. They won <b>{(bt.champ_rank == 1).sum()}</b>. "
-              "A model that's overconfident would expect far more. This one's confidence matches reality.")
+              f"Adding up the favorites' title chances, they were expected to win about <b>{expected:.1f} of {n}</b> "
+              f"Slams. They won <b>{won}</b>. {verdict}")
 
 # ---------- Champion photo chart ----------
 style.section("What the model said before each Slam",
@@ -51,7 +57,7 @@ def face(name, cls):
 scale = max(bt.champ_prob.max(), bt.fav_prob.max()) * 1.08
 cols_html = []
 for i, r in enumerate(bt.itertuples()):
-    shade = style.BLUE if r.champ_rank == 1 else "#6aaef2" if r.champ_rank <= 3 else "#c7ddf7"
+    shade = style.BLUE if r.champ_rank == 1 else style.MID if r.champ_rank <= 3 else style.PALE
     tip = f"{r.slam}: {r.champion} won with a {r.champ_prob:.0%} pre-tournament chance (model rank #{r.champ_rank})"
     fav = ""
     if r.champ_rank > 1:
@@ -81,17 +87,28 @@ style.html("".join(rows))
 st.caption("Badge: where the eventual champion ranked among the model's title favorites before the tournament.")
 
 # ---------- Limitations ----------
-style.section("What the model gets wrong",
-              "Elo ratings adapt slowly to big career changes, and that shows up in two ways.")
+LIMITS = {
+    "ATP": ("Elo ratings adapt slowly to big career changes, and that shows up in two ways.",
+            ("Veterans stay rated too long",
+             "In 2024, the model made 37-year-old Novak Djokovic the favorite at the Australian Open, Roland "
+             "Garros and Wimbledon. He won none of them. A player with hundreds of matches has a slow-moving "
+             "rating, so a decline takes time to show."),
+            ("Breakthroughs arrive early",
+             "Rising stars are underrated at first: Carlos Alcaraz had a 15% title chance before winning the "
+             "2022 US Open, and Jannik Sinner 18% before his first Slam, in Melbourne in 2024.")),
+    "WTA": ("The women's tour is more open, and grass is the hardest surface to call.",
+            ("Wimbledon long shots",
+             "Three straight Wimbledon champions were extreme long shots: Elena Rybakina in 2022 (under 1%), "
+             "Marketa Vondrousova in 2023 and Barbora Krejcikova in 2024 (both under 0.5%). Grass has the "
+             "shortest season, so grass-court ratings rest on the fewest matches."),
+            ("Dominance is underrated",
+             "The model's favorites won more Slams than their title chances implied, mostly during Iga "
+             "Swiatek's peak. With only 20 tournaments that may be chance, but it hints the model "
+             "underrates truly dominant players.")),
+}
+intro, card1, card2 = LIMITS[current_tour().upper()]
+style.section("What the model gets wrong", intro)
 c1, c2 = st.columns(2)
-c1.markdown('<div class="card"><div class="name">Veterans stay rated too long</div><div class="details">'
-            "In 2024, the model made 37-year-old Novak Djokovic the favorite at the Australian Open, Roland "
-            "Garros and Wimbledon. He won none of them. A player with hundreds of matches has a slow-moving "
-            "rating, so a decline takes time to show.</div></div>", unsafe_allow_html=True)
-c2.markdown('<div class="card"><div class="name">Breakthroughs arrive early</div><div class="details">'
-            "Rising stars are underrated at first: Carlos Alcaraz had a 15% title chance before winning the "
-            "2022 US Open, and Jannik Sinner 18% before his first Slam, in Melbourne in 2024. Hot streaks can "
-            "also overshoot, as with Sinner's 68% before Roland Garros 2026, which Alexander Zverev won.</div></div>",
-            unsafe_allow_html=True)
-
-style.footer()
+for col, (title, text) in zip([c1, c2], [card1, card2]):
+    col.markdown(f'<div class="card"><div class="name">{title}</div><div class="details">{text}</div></div>',
+                 unsafe_allow_html=True)

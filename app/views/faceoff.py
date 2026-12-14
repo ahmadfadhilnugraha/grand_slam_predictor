@@ -3,9 +3,10 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 import style
-from data_utils import load
+from data_utils import current_tour, load
 from model_utils import COND, h2h_counts, predict
 from wiki import photo_url
+
 
 BLUE, ORANGE = style.BLUE, style.ORANGE
 players = load("players").set_index("id")
@@ -18,13 +19,20 @@ names, ids = active.name.tolist(), active.index.tolist()
 style.hero("Face-off", "Who wins?", "Pick any two players, a surface and a format. See how they compare, "
            "and who the model expects to win.")
 
+TOUR = current_tour().upper()
+default_a, default_b = {"ATP": ("Carlos Alcaraz", "Alexander Zverev"),
+                        "WTA": ("Elena Rybakina", "Aryna Sabalenka")}[TOUR]
 c1, c2 = st.columns(2)
-a_name = c1.selectbox("Player A", names, index=names.index("Carlos Alcaraz") if "Carlos Alcaraz" in names else 0)
-b_name = c2.selectbox("Player B", names, index=names.index("Alexander Zverev") if "Alexander Zverev" in names else 1)
+a_name = c1.selectbox("Player A", names, index=names.index(default_a) if default_a in names else 0)
+b_name = c2.selectbox("Player B", names, index=names.index(default_b) if default_b in names else 1)
 c3, c4 = st.columns(2)
 surface = c3.segmented_control("Surface", ["Hard", "Clay", "Grass"], default="Hard") or "Hard"
-fmt = c4.segmented_control("Format", ["Best of 3", "Best of 5"], default="Best of 5") or "Best of 5"
-best_of = 5 if fmt == "Best of 5" else 3
+if TOUR == "WTA":
+    fmt, best_of = "Best of 3", 3
+    c4.caption("Women's matches are best of 3 sets, including at the Grand Slams.")
+else:
+    fmt = c4.segmented_control("Format", ["Best of 3", "Best of 5"], default="Best of 5") or "Best of 5"
+    best_of = 5 if fmt == "Best of 5" else 3
 s = surface.lower()
 
 if a_name == b_name:

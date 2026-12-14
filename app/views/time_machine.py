@@ -3,8 +3,9 @@ import plotly.graph_objects as go
 import streamlit as st
 import style
 import numpy as np
-from data_utils import load
+from data_utils import current_tour, load
 
+TOUR = current_tour().upper()
 
 START = "1995-01-01"
 BASE = 1700   # bars start here, so the names inside them are visible
@@ -28,8 +29,10 @@ race = race_table()
 race["name"] = players.name.reindex(race.id).values
 dates = sorted(race.date.unique())
 
+era = {"ATP": "from the Sampras era to Alcaraz and Sinner",
+       "WTA": "from Steffi Graf and Monica Seles to Swiatek and Sabalenka"}[TOUR]
 style.hero("Elo time machine", "Three decades<br>of greatness.",
-           "Watch the top 10 players by strength score rise and fall, from the Sampras era to Alcaraz and Sinner.")
+           f"Watch the top 10 players by strength score rise and fall, {era}.")
 
 # ---------- Follow a player ----------
 race_names = sorted(race.name.dropna().unique())
@@ -43,7 +46,7 @@ def bars(d):
     f = race[race.date == d]
     highlight = f.name == follow
     colors = [style.ORANGE if h else style.RANK_BLUES[pos - 1] for pos, h in zip(f.pos, highlight)]
-    text_colors = ["#ffffff" if (h or pos <= 7) else "#0a2a5e" for pos, h in zip(f.pos, highlight)]
+    text_colors = ["#ffffff" if (h or pos <= 7) else style.INK_ON_LIGHT for pos, h in zip(f.pos, highlight)]
     return go.Bar(x=f.elo - BASE, base=BASE, y=f.pos, orientation="h", marker_color=colors,
                   text=[f"{n}   {e:,.0f}" for n, e in zip(f.name, f.elo)],
                   textposition="inside", insidetextanchor="start",
@@ -93,11 +96,12 @@ for i, (pid, quarters) in enumerate(reigns.items()):
 # ---------- Career arcs ----------
 style.section("Career arcs", "Compare careers by strength score or official ATP ranking, by calendar year or by age.")
 all_names = sorted(players.name.unique())
-defaults = [n for n in ["Roger Federer", "Rafael Nadal", "Novak Djokovic", "Carlos Alcaraz", "Jannik Sinner"]
-            if n in all_names]
+default_names = {"ATP": ["Roger Federer", "Rafael Nadal", "Novak Djokovic", "Carlos Alcaraz", "Jannik Sinner"],
+                 "WTA": ["Serena Williams", "Justine Henin", "Iga Swiatek", "Aryna Sabalenka", "Coco Gauff"]}[TOUR]
+defaults = [n for n in default_names if n in all_names]
 pick = st.multiselect("Players", all_names, default=defaults, max_selections=8, label_visibility="collapsed")
 c1, c2, _ = st.columns([1, 1, 2])
-metric = c1.segmented_control("Measure", ["Strength score", "ATP rank"], default="Strength score") or "Strength score"
+metric = c1.segmented_control("Measure", ["Strength score", f"{TOUR} rank"], default="Strength score") or "Strength score"
 mode = c2.segmented_control("Timeline", ["By year", "By age"], default="By age") or "By age"
 
 name_to_id = players.reset_index().drop_duplicates("name").set_index("name")["id"]
@@ -143,7 +147,7 @@ if not is_elo:
                      ticktext=["No. 1", "2", "5", "10", "20", "50", "100", "200", "500", "1000"])
 st.plotly_chart(fig, config={"displayModeBar": False})
 if not is_elo:
-    st.caption("Official ATP ranking at the time of each match. Gaps mean no matches were played, "
+    st.caption(f"Official {TOUR} ranking at the time of each match. Gaps mean no matches were played, "
                "for example during injuries.")
 
 style.footer()

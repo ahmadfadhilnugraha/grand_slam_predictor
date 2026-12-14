@@ -2,16 +2,16 @@ import os, sys
 import pandas as pd
 import build_features as bf
 
-cutoff = pd.Timestamp(sys.argv[1])
-surface = sys.argv[2] if len(sys.argv) > 2 else "Hard"
+tour, cutoff = sys.argv[1].lower(), pd.Timestamp(sys.argv[2])
+surface = sys.argv[3] if len(sys.argv) > 3 else "Hard"
+bf.configure(tour)
 tag = cutoff.strftime("%Y%m%d")
 
 m = bf.load_matches()
 past = m[m.tourney_date < cutoff]
 for r in past.itertuples(index=False):
-    minutes = 0 if pd.isna(r.minutes) else r.minutes
     bf.update(r.winner_id, r.loser_id, r.tourney_date, r.surface, r.tourney_id,
-              minutes, r.walkover, r.retired)
+              bf.match_load(r), r.walkover, r.retired)
 
 cols = ["date", "id", "name", "rank", "points", "age"]
 long = pd.concat([
@@ -35,10 +35,9 @@ for (p1, p2) in list(bf.h2h_hist.keys()):
     if p1 in ids and p2 in ids:
         for p, o in ((p1, p2), (p2, p1)):
             h2h_rows.append({"id": p, "opp": o, **bf.h2h_wins(p, o, cutoff, surface)})
-h2h = pd.DataFrame(h2h_rows)
 
-os.makedirs("data/processed", exist_ok=True)
-players.to_parquet(f"data/processed/snapshot_{tag}_players.parquet", index=False)
-h2h.to_parquet(f"data/processed/snapshot_{tag}_h2h.parquet", index=False)
-print(f"Snapshot {cutoff.date()} on {surface}: {len(players)} active players, {len(h2h)} H2H records")
+os.makedirs(bf.out_dir(), exist_ok=True)
+players.to_parquet(f"{bf.out_dir()}/snapshot_{tag}_players.parquet", index=False)
+pd.DataFrame(h2h_rows).to_parquet(f"{bf.out_dir()}/snapshot_{tag}_h2h.parquet", index=False)
+print(f"{tour.upper()} snapshot {cutoff.date()} on {surface}: {len(players)} active players")
 print(players[["name", "rank", "elo", "selo", "form10", "days_since_last", "age"]].head(10).round(1).to_string(index=False))

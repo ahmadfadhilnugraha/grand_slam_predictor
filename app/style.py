@@ -1,11 +1,37 @@
 import streamlit as st
 
-# ---------- Color system: one brand blue, one accent, neutrals ----------
-BLUE, BLUE_DARK, BLUE_LIGHT = "#0071e3", "#0b3d91", "#a9cdf5"
-TEAL, ORANGE, GRAY = "#00a3a3", "#f56300", "#c7c7cc"
-SERIES = ["#0071e3", "#00a3a3", "#0b3d91", "#5ac8fa", "#00706f", "#8e8e93", "#2f6fb5", "#6fcfcf"]
-RANK_BLUES = ["#0a3d8f", "#0b4aa6", "#0b57bd", "#0a63d1", "#0071e3",
-              "#1a7fe8", "#338ded", "#4c9bf1", "#5ea7f3", "#70b2f5"]
+# ---------- Color themes, one per tour ----------
+# The names (BLUE, ORANGE...) are kept for compatibility: BLUE = the tour's accent, ORANGE = its contrast color.
+THEMES = {
+    "ATP": dict(accent="#0071e3", accent2="#00a3a3", rgb="0,113,227", rgb2="0,163,163", glow="245,99,0",
+                dark="#0b3d91", light="#a9cdf5", mid="#6aaef2", pale="#c7ddf7", soft="#e8f1fd",
+                contrast="#f56300", ink="#0a2a5e",
+                series=["#0071e3", "#00a3a3", "#0b3d91", "#5ac8fa", "#00706f", "#8e8e93", "#2f6fb5", "#6fcfcf"],
+                rank=["#0a3d8f", "#0b4aa6", "#0b57bd", "#0a63d1", "#0071e3",
+                      "#1a7fe8", "#338ded", "#4c9bf1", "#5ea7f3", "#70b2f5"]),
+    "WTA": dict(accent="#d61f69", accent2="#8b5cf6", rgb="214,31,105", rgb2="139,92,246", glow="139,92,246",
+                dark="#8a0f42", light="#f5b3cf", mid="#ec6fa3", pale="#fad3e3", soft="#fdeaf2",
+                contrast="#00a3a3", ink="#5a0a2c",
+                series=["#d61f69", "#8b5cf6", "#8a0f42", "#f472b6", "#6d28d9", "#8e8e93", "#be185d", "#a78bfa"],
+                rank=["#7a0d3b", "#8f1046", "#a41451", "#b9185c", "#d61f69",
+                      "#de3d7d", "#e45b91", "#ea79a5", "#ef92b6", "#f4abc7"]),
+}
+T = THEMES["ATP"]
+BLUE = BLUE_DARK = BLUE_LIGHT = TEAL = ORANGE = GRAY = MID = PALE = FILL = INK_ON_LIGHT = None
+SERIES = RANK_BLUES = None
+
+
+def set_theme(tour):
+    """Switch every color constant to the chosen tour's theme."""
+    global T, BLUE, BLUE_DARK, BLUE_LIGHT, TEAL, ORANGE, GRAY, MID, PALE, FILL, INK_ON_LIGHT, SERIES, RANK_BLUES
+    T = THEMES[tour]
+    BLUE, BLUE_DARK, BLUE_LIGHT, TEAL = T["accent"], T["dark"], T["light"], T["accent2"]
+    ORANGE, GRAY, MID, PALE = T["contrast"], "#c7c7cc", T["mid"], T["pale"]
+    FILL, INK_ON_LIGHT = f"rgba({T['rgb']},0.07)", T["ink"]
+    SERIES, RANK_BLUES = T["series"], T["rank"]
+
+
+set_theme("ATP")
 
 CSS = """
 <style>
@@ -192,6 +218,18 @@ header[data-testid="stHeader"] { background: rgba(255,255,255,0.72) !important; 
 @media (max-width: 900px) {
   .h2h-head { grid-template-columns: 1fr 1fr; } .vs-ring, .h2h-num { display: none; }
   .h2h-grid { grid-template-columns: 1fr; }
+
+/* ---------- Tour switch: our own pill, fixed in the center of the navigation bar ---------- */
+.tour-switch { position: fixed; top: 76px; right: 28px; z-index: 1000002;
+  display: flex; gap: 2px; padding: 4px; border-radius: 999px;
+  background: rgba(255,255,255,.85); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 16px rgba(0,0,0,.08), inset 0 0 0 1px #e5e5ea; }
+.tour-switch a { padding: .38rem 1.15rem; border-radius: 999px; font-weight: 600; font-size: .85rem;
+  color: #6e6e73 !important; text-decoration: none !important; transition: background .2s ease, color .2s ease; }
+.tour-switch a:hover { color: #1d1d1f !important; }
+.tour-switch a.on { background: #0071e3; color: #fff !important; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+[data-testid="stBaseButton-segmented_controlActive"] { background: #0071e3 !important; color: #fff !important; border-color: #0071e3 !important; }
+[data-baseweb="tag"] { background-color: #0071e3 !important; }
 }
 </style>
 """
@@ -219,7 +257,13 @@ IOC_TO_ISO = {
 
 
 def apply():
-    st.markdown(CSS, unsafe_allow_html=True)
+    """Send the CSS, with the ATP colors swapped for the current tour's colors."""
+    css = CSS
+    for old, new in [("#0071e3", T["accent"]), ("#00a3a3", T["accent2"]), ("0,113,227", T["rgb"]),
+                     ("0,163,163", T["rgb2"]), ("245,99,0", T["glow"]), ("#e8f1fd", T["soft"]),
+                     ("#0b3d91", T["dark"])]:
+        css = css.replace(old, new)
+    st.markdown(css, unsafe_allow_html=True)
 
 
 def html(s):

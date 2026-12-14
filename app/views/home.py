@@ -1,28 +1,39 @@
 import datetime as dt
 import streamlit as st
 import style
-from data_utils import load
+from data_utils import current_tour, load
 from wiki import photo_url
 
+TOUR = current_tour().upper()
 AO_START = dt.date(2027, 1, 17)
-# From the official entry list (published December 2026). Add any later withdrawals here.
-NOT_ENTERED = {"Jannik Sinner": "knee surgery"}
+MIN_MATCHES = 10   # favorites must have played this many tour-level matches in the latest season
+# From the official entry lists (published December 2026). Add any later withdrawals here.
+NOT_ENTERED = {"ATP": {"Jannik Sinner": "knee surgery"},
+               "WTA": {"Madison Keys": "not on the entry list"}}[TOUR]
+ABSENT_NOTE = {"ATP": "the only top-100 man missing from the official entry list",
+               "WTA": "one of three top-100 women missing from the official entry list"}[TOUR]
+EVENT = {"ATP": "Men's singles", "WTA": "Women's singles"}[TOUR]
 
 players = load("players")
+yearly = load("yearly")
 backtest = load("backtest_slams.csv")
+this_year = int(yearly.year.max())
+season = yearly[yearly.year == this_year].set_index("id").matches
+players["season_matches"] = players.id.map(season).fillna(0)
 days = (AO_START - dt.date.today()).days
 
-style.hero("Australian Open 2027 · 17–31 January",
+style.hero(f"Australian Open 2027 · {EVENT} · 17–31 January",
            'Who will win the<br><span class="grad">Australian Open?</span>',
            "We studied every professional match since 1990 to score each player's strength, "
            "then used it to predict how the tournament could unfold.",
            chips=[f"{days} days to go", "128 players", "Melbourne, Australia"])
 
-# ---------- The favorites (entered players only) ----------
+# ---------- The favorites: entered, and active this season ----------
 style.section("The favorites",
               "Ranked by strength score on hard courts, the surface used in Melbourne. A higher score means "
-              "a stronger player, and the bar compares each player with the top favorite.")
-field = (players[players.active & ~players.name.isin(NOT_ENTERED)]
+              "a stronger player, and the bar compares each player with the top favorite. "
+              f"Only players with at least {MIN_MATCHES} tour-level matches in {this_year} are included.")
+field = (players[players.active & (players.season_matches >= MIN_MATCHES) & ~players.name.isin(NOT_ENTERED)]
          .sort_values("elo_hard", ascending=False).head(7).reset_index(drop=True))
 best, floor = field.elo_hard.iloc[0], 1800
 
@@ -38,8 +49,7 @@ for i, p in field.iterrows():
     tiles.append(style.tile(size, f"Favorite No. {i + 1}", p["name"], f"{p.elo_hard:,.0f}", "Strength score",
                             facts, ioc=p.ioc, photo=photo_url(p["name"]) if size else None,
                             meter=strength_bar(p.elo_hard)))
-absent = " ".join(f"Not in the field: <b>{n}</b> ({why}), the only top-100 player missing from the official entry list."
-                  for n, why in NOT_ENTERED.items())
+absent = " ".join(f"Not in the field: <b>{n}</b> ({why}), {ABSENT_NOTE}." for n, why in NOT_ENTERED.items())
 style.bento(tiles, note=absent)
 
 # ---------- Does it work? ----------
@@ -72,8 +82,8 @@ with st.expander("What is a strength score?"):
     st.write("It's a rating that goes up when a player wins and down when they lose. How much it moves "
              "depends on the opponent: beating the world No. 1 is worth much more than beating someone "
              "ranked 300th. Chess has used the same idea, called an Elo rating, for decades.")
-with st.expander("Why is the ranking different from the official ATP ranking?"):
-    st.write("The ATP ranking counts points from the last 12 months, which can drop sharply when a "
+with st.expander(f"Why is it different from the official {TOUR} ranking?"):
+    st.write(f"The {TOUR} ranking counts points from the last 12 months, which can drop sharply when a "
              "player is injured. The strength score measures how good a player actually is, based on "
              "who they've beaten, and we keep a separate score for each surface.")
 with st.expander("If a player is the favorite, why might they still lose?"):
@@ -86,7 +96,7 @@ with st.expander("When will you predict the actual winner?"):
 # ---------- Explore ----------
 style.section("Explore")
 links = [("views/faceoff.py", "Face-off", ":material/sports_tennis:", "Pick any two players and see who's likely to win."),
-         ("views/players.py", "Players", ":material/person:", "Career stats, bios and rivals for 950+ players."),
+         ("views/players.py", "Players", ":material/person:", f"Career stats, bios and rivals for {len(players):,} players."),
          ("views/time_machine.py", "Time machine", ":material/history:", "Watch 30 years of the world's best rise and fall."),
          ("views/track_record.py", "Track record", ":material/verified:", "How our predictions did at past Grand Slams.")]
 cols = st.columns(4)
