@@ -64,13 +64,13 @@ c[3].markdown(style.metric(f"{p.peak_elo:,.0f}", f"Peak Elo · {p.peak_date:%b %
 # ---------- Surfaces ----------
 style.section("By surface", "Career win rate on each surface, with the current surface-specific Elo.")
 surfaces = ["Hard", "Clay", "Grass"]
-colors = {"Hard": "#0071e3", "Clay": "#d2691e", "Grass": "#34c759"}
 wr = [p[f"win_rate_{s.lower()}"] for s in surfaces]
+best_surface = surfaces[max(range(3), key=lambda k: -1 if pd.isna(wr[k]) else wr[k])]
 labels = [f"{w:.0%}  ·  Elo {p[f'elo_{s.lower()}']:,.0f}" if pd.notna(w) else "No matches"
           for s, w in zip(surfaces, wr)]
 fig = go.Figure(go.Bar(x=[0 if pd.isna(w) else w for w in wr], y=surfaces, orientation="h",
-                       marker_color=[colors[s] for s in surfaces], text=labels, textposition="outside",
-                       hovertemplate="%{y}: %{x:.1%}<extra></extra>"))
+                       marker_color=[style.BLUE if s == best_surface else style.BLUE_LIGHT for s in surfaces],
+                       text=labels, textposition="outside", hovertemplate="%{y}: %{x:.1%}<extra></extra>"))
 fig.update_xaxes(range=[0, 1.25], showticklabels=False)
 fig.update_yaxes(showgrid=False, autorange="reversed")
 st.plotly_chart(style.clean(fig, 220), config=CHART)
@@ -80,20 +80,23 @@ left, right = st.columns(2, gap="large")
 with left:
     style.section("Win rate by year")
     y = yearly[yearly.id == pid].assign(win_rate=lambda d: d.wins / d.matches)
-    fig = go.Figure(go.Scatter(x=y.year, y=y.win_rate, mode="lines+markers",
-                               line=dict(color="#0071e3", width=3), marker=dict(size=7),
-                               customdata=y[["wins", "matches"]].values,
-                               hovertemplate="%{x}: %{y:.0%} (%{customdata[0]} of %{customdata[1]})<extra></extra>"))
+    fig = go.Figure(go.Scatter(x=y.year, y=y.win_rate, mode="lines+markers", fill="tozeroy",
+                    fillcolor="rgba(0,113,227,0.07)",
+                    line=dict(color=style.BLUE, width=3), marker=dict(size=7),
+                    customdata=y[["wins", "matches"]].values,
+                    hovertemplate="%{x}: %{y:.0%} (%{customdata[0]} of %{customdata[1]})<extra></extra>"))
     fig.update_yaxes(tickformat=".0%", range=[0, 1.05])
     st.plotly_chart(style.clean(fig), config=CHART)
 with right:
     style.section("Elo journey")
     e = elo_m[elo_m.id == pid]
-    fig = go.Figure(go.Scatter(x=e.month, y=e.elo, mode="lines", line=dict(color="#7c3aed", width=3),
-                               hovertemplate="%{x|%b %Y}: %{y:,.0f}<extra></extra>"))
+    fig = go.Figure(go.Scatter(x=e.month, y=e.elo, mode="lines", fill="tozeroy",
+                            fillcolor="rgba(0,113,227,0.07)", line=dict(color=style.BLUE, width=3),
+                            hovertemplate="%{x|%b %Y}: %{y:,.0f}<extra></extra>"))
     fig.add_trace(go.Scatter(x=[p.peak_date], y=[p.peak_elo], mode="markers+text", text=["Peak"],
-                             textposition="top center", marker=dict(size=11, color="#7c3aed"),
-                             hoverinfo="skip"))
+                             textposition="top center", marker=dict(size=11, color=style.ORANGE),
+                             textfont=dict(color=style.ORANGE), hoverinfo="skip"))
+    fig.update_yaxes(range=[max(1400, e.elo.min() - 50), p.peak_elo + 80])
     st.plotly_chart(style.clean(fig), config=CHART)
 
 # ---------- Recent matches ----------

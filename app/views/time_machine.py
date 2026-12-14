@@ -2,11 +2,10 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 import style
+import numpy as np
 from data_utils import load
-from collections import defaultdict
 
-PALETTE = ["#0071e3", "#f56300", "#1e9e4a", "#8e44ad", "#d70015", "#00a3a3",
-           "#8b5a2b", "#e754a6", "#1f2f6b", "#b8860b", "#546e7a", "#6b8e23"]
+
 START = "1995-01-01"
 BASE = 1700   # bars start here, so the names inside them are visible
 players = load("players").set_index("id")
@@ -28,38 +27,27 @@ def race_table():
 race = race_table()
 race["name"] = players.name.reindex(race.id).values
 dates = sorted(race.date.unique())
-@st.cache_data
-def assign_colors(race):
-    """Give players who share the board the most distinct colors possible (greedy graph coloring)."""
-    together = defaultdict(lambda: defaultdict(int))
-    for _, frame in race.groupby("date"):
-        ids = list(frame.id)
-        for a in ids:
-            for b in ids:
-                if a != b:
-                    together[a][b] += 1
-    colors = {}
-    for pid in race.drop_duplicates("id").id:
-        clash = [sum(n for other, n in together[pid].items() if colors.get(other) == c) for c in PALETTE]
-        colors[pid] = PALETTE[clash.index(min(clash))]
-    return colors
-
-
-race_colors = assign_colors(race)
 
 style.hero("Elo time machine", "Three decades<br>of greatness.",
-           "Watch the top 10 players by Elo rating rise and fall, from the Sampras era to Alcaraz and Sinner.")
-st.write("")
+           "Watch the top 10 players by strength score rise and fall, from the Sampras era to Alcaraz and Sinner.")
+
+# ---------- Follow a player ----------
+race_names = sorted(race.name.dropna().unique())
+c1, _ = st.columns([1, 2])
+follow = c1.selectbox("Follow a player", ["Nobody"] + race_names, index=0,
+                      help="The player you pick is highlighted in orange whenever they're in the top 10.")
 
 
 # ---------- Animated bar chart race ----------
 def bars(d):
     f = race[race.date == d]
-    return go.Bar(x=f.elo - BASE, base=BASE, y=f.pos, orientation="h",
-                  marker_color=[race_colors[i] for i in f.id],
+    highlight = f.name == follow
+    colors = [style.ORANGE if h else style.RANK_BLUES[pos - 1] for pos, h in zip(f.pos, highlight)]
+    text_colors = ["#ffffff" if (h or pos <= 7) else "#0a2a5e" for pos, h in zip(f.pos, highlight)]
+    return go.Bar(x=f.elo - BASE, base=BASE, y=f.pos, orientation="h", marker_color=colors,
                   text=[f"{n}   {e:,.0f}" for n, e in zip(f.name, f.elo)],
                   textposition="inside", insidetextanchor="start",
-                  textfont=dict(color="white", size=14), hovertemplate="%{text}<extra></extra>")
+                  textfont=dict(color=text_colors, size=14), hovertemplate="%{text}<extra></extra>")
 
 
 def year_label(d):
@@ -76,8 +64,8 @@ fig.update_layout(
     annotations=year_label(dates[0]), margin=dict(l=0, r=0, t=10, b=90),
     updatemenus=[dict(type="buttons", showactive=False, direction="left", x=0, y=-0.08, xanchor="left",
                       buttons=[dict(label="▶  Play", method="animate",
-                                    args=[None, dict(frame=dict(duration=500, redraw=True), fromcurrent=True,
-                                                     transition=dict(duration=450, easing="linear-in-out"))]),
+                                    args=[None, dict(frame=dict(duration=600, redraw=True), fromcurrent=True,
+                                                     transition=dict(duration=500, easing="cubic-in-out"))]),
                                dict(label="❚❚  Pause", method="animate",
                                     args=[[None], dict(mode="immediate", frame=dict(duration=0, redraw=False),
                                                        transition=dict(duration=0))])])],
@@ -88,57 +76,73 @@ fig.update_layout(
 fig.update_xaxes(range=[BASE, 2600], showticklabels=False, showgrid=False)
 fig.update_yaxes(autorange="reversed", showticklabels=False, showgrid=False)
 st.plotly_chart(fig, config={"displayModeBar": False})
-st.caption("Top 10 by overall Elo at the start of each quarter. Players appear only if they played "
-           "in the previous 12 months, so retired players drop off.")
+st.caption("Top 10 by overall strength score (Elo) at the start of each quarter. Players appear only if they "
+           "played in the previous 12 months, so retired players drop off.")
 
 # ---------- Longest reigns ----------
-style.section("Longest reigns at the top", "Total time spent as the Elo No. 1 since 1995.")
+style.section("Longest reigns at the top", "Total time spent as the No. 1 by strength score since 1995.")
 leaders = race[race.pos == 1]
 reigns = leaders.groupby("id").size().sort_values(ascending=False).head(8)
 cols = st.columns(4)
 for i, (pid, quarters) in enumerate(reigns.items()):
     p = players.loc[pid]
     first, last = leaders[leaders.id == pid].date.agg(["min", "max"])
-    cols[i % 4].markdown(style.card(f"#{i + 1}", p["name"], p.ioc, f"{quarters / 4:.1f} yrs", "as Elo No. 1",
+    cols[i % 4].markdown(style.card(f"#{i + 1}", p["name"], p.ioc, f"{quarters / 4:.1f} yrs", "at No. 1",
                                     f"First {first:%Y} · last {last:%Y}"), unsafe_allow_html=True)
 
 # ---------- Career arcs ----------
-style.section("Career arcs", "Compare careers by Elo rating or official ATP ranking, by calendar year or by age.")
+style.section("Career arcs", "Compare careers by strength score or official ATP ranking, by calendar year or by age.")
 all_names = sorted(players.name.unique())
 defaults = [n for n in ["Roger Federer", "Rafael Nadal", "Novak Djokovic", "Carlos Alcaraz", "Jannik Sinner"]
             if n in all_names]
 pick = st.multiselect("Players", all_names, default=defaults, max_selections=8, label_visibility="collapsed")
 c1, c2, _ = st.columns([1, 1, 2])
-metric = c1.segmented_control("Measure", ["Elo rating", "ATP rank"], default="Elo rating") or "Elo rating"
+metric = c1.segmented_control("Measure", ["Strength score", "ATP rank"], default="Strength score") or "Strength score"
 mode = c2.segmented_control("Timeline", ["By year", "By age"], default="By age") or "By age"
 
 name_to_id = players.reset_index().drop_duplicates("name").set_index("name")["id"]
 birth = pd.Timestamp.today() - pd.to_timedelta(players.age * 365.25, unit="D")
-history = load("elo_monthly") if metric == "Elo rating" else load("rank_monthly")
-value_col = "elo" if metric == "Elo rating" else "rank"
-value_fmt = "%{y:,.0f}" if metric == "Elo rating" else "No. %{y:.0f}"
+is_elo = metric == "Strength score"
+history = load("elo_monthly") if is_elo else load("rank_monthly")
+value_col, value_fmt = ("elo", "%{y:,.0f}") if is_elo else ("rank", "No. %{y:.0f}")
 
 fig = go.Figure()
+labels = []   # (x, y, text, color) for the end-of-line name tags
 for i, name in enumerate(pick):
-    pid = name_to_id[name]
+    pid, color = name_to_id[name], style.SERIES[i % len(style.SERIES)]
     h = history[history.id == pid]
+    if h.empty:
+        continue
     if mode == "By age":
         if pd.isna(birth.get(pid)):
             continue
         x, x_fmt = (h.month - birth[pid]).dt.days / 365.25, "Age %{x:.1f}"
     else:
         x, x_fmt = h.month, "%{x|%b %Y}"
-    fig.add_trace(go.Scatter(x=x, y=h[value_col], mode="lines", name=name,
-                             line=dict(color=PALETTE[i % len(PALETTE)], width=3),
+    fig.add_trace(go.Scatter(x=x, y=h[value_col], mode="lines", name=name, line=dict(color=color, width=3),
                              hovertemplate=f"{name}<br>{x_fmt}: {value_fmt}<extra></extra>"))
-style.clean(fig, 440)
-fig.update_layout(showlegend=True, legend=dict(orientation="h", y=1.12, x=0))
+    labels.append((x.iloc[-1], h[value_col].iloc[-1], name.split()[-1], color))
+
+# Nudge labels down when two would overlap
+if labels:
+    to_num = (lambda v: v.timestamp() / 86400 / 365.25) if mode == "By year" else float
+    to_y = (lambda v: float(v)) if is_elo else (lambda v: float(np.log10(v)))
+    xs, ys = [to_num(l[0]) for l in labels], [to_y(l[1]) for l in labels]
+    x_gap = (max(xs) - min(xs) or 1) * 0.08
+    y_gap = (max(ys) - min(ys) or 1) * 0.06 if is_elo else 0.08
+    for i, (x, y, text, color) in enumerate(labels):
+        clashes = sum(1 for j in range(i) if abs(xs[j] - xs[i]) < x_gap and abs(ys[j] - ys[i]) < y_gap)
+        fig.add_annotation(x=x, y=y if is_elo else np.log10(y), text=f"<b>{text}</b>", showarrow=False, xanchor="left", xshift=8,
+                           yshift=-22 * clashes, font=dict(color=color, size=13),
+                           bgcolor="rgba(255,255,255,0.95)", bordercolor=color, borderwidth=1.5, borderpad=4)
+style.clean(fig, 460)
+fig.update_layout(margin=dict(l=0, r=90, t=10, b=0))
 fig.update_xaxes(title="Age" if mode == "By age" else None)
-if metric == "ATP rank":
+if not is_elo:
     fig.update_yaxes(type="log", autorange="reversed", tickvals=[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
                      ticktext=["No. 1", "2", "5", "10", "20", "50", "100", "200", "500", "1000"])
 st.plotly_chart(fig, config={"displayModeBar": False})
-if metric == "ATP rank":
+if not is_elo:
     st.caption("Official ATP ranking at the time of each match. Gaps mean no matches were played, "
                "for example during injuries.")
 

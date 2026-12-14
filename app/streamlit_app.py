@@ -1,6 +1,10 @@
+from pathlib import Path
 import streamlit as st
 
-st.set_page_config(page_title="Grand Slam Predictor", page_icon="🎾", layout="wide")
+ASSETS = Path(__file__).parent / "assets"
+st.set_page_config(page_title="Courtcast · Grand Slam predictions", page_icon=str(ASSETS / "icon.svg"),
+                   layout="wide")
+st.logo(str(ASSETS / "logo.svg"), size="large", icon_image=str(ASSETS / "icon.svg"))
 
 import style
 style.apply()

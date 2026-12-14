@@ -1,6 +1,7 @@
 import plotly.graph_objects as go
 import streamlit as st
 import style
+from wiki import photo_url
 from data_utils import load
 
 SURFACE = {"Australian Open": "Hard", "Roland Garros": "Clay", "Wimbledon": "Grass", "US Open": "Hard"}
@@ -33,25 +34,38 @@ style.section("Are the probabilities honest?",
               f"<b>{expected:.1f} of {n}</b> Slams. They won <b>{(bt.champ_rank == 1).sum()}</b>. "
               "A model that's overconfident would expect far more. This one's confidence matches reality.")
 
-# ---------- Champion probabilities chart ----------
+# ---------- Champion photo chart ----------
 style.section("What the model said before each Slam",
-              "Bars show the title chance given to the eventual champion. Gray diamonds mark the "
-              "favorite's chance when the favorite didn't win.")
-fig = go.Figure()
-fig.add_trace(go.Bar(x=bt.label, y=bt.champ_prob, marker_color=bt.surface.map(COLORS),
-                     customdata=bt[["slam", "champion", "champ_rank"]].values,
-                     hovertemplate="%{customdata[0]}<br>Champion: %{customdata[1]}<br>"
-                                   "Title chance: %{y:.0%} (model rank #%{customdata[2]})<extra></extra>"))
-upset = bt[bt.champ_rank > 1]
-fig.add_trace(go.Scatter(x=upset.label, y=upset.fav_prob, mode="markers",
-                         marker=dict(symbol="diamond", size=11, color="#86868b"),
-                         customdata=upset[["favorite"]].values,
-                         hovertemplate="Favorite: %{customdata[0]} (%{y:.0%})<extra></extra>"))
-style.clean(fig, 380)
-fig.update_yaxes(tickformat=".0%")
-st.plotly_chart(fig, config={"displayModeBar": False})
-style.html(" ".join(f'<span class="badge" style="background:{c}1a;color:{c}">{s}</span>'
-                    for s, c in COLORS.items()))
+              "Each bar is the title chance the model gave the eventual champion before the tournament. "
+              "Full blue means the champion was the model's favorite.")
+
+
+def face(name, cls):
+    url = photo_url(name)
+    if url:
+        return f'<img class="{cls}" src="{url}" alt="{name}">'
+    initials = "".join(w[0] for w in name.split()[:2])
+    return f'<div class="{cls} tr-initials">{initials}</div>'
+
+
+scale = max(bt.champ_prob.max(), bt.fav_prob.max()) * 1.08
+cols_html = []
+for i, r in enumerate(bt.itertuples()):
+    shade = style.BLUE if r.champ_rank == 1 else "#6aaef2" if r.champ_rank <= 3 else "#c7ddf7"
+    tip = f"{r.slam}: {r.champion} won with a {r.champ_prob:.0%} pre-tournament chance (model rank #{r.champ_rank})"
+    fav = ""
+    if r.champ_rank > 1:
+        tip += f". Favorite: {r.favorite} ({r.fav_prob:.0%})"
+        fav = (f'<div style="position:absolute;left:0;right:0;bottom:{r.fav_prob / scale:.1%}" '
+               f'title="Favorite: {r.favorite} ({r.fav_prob:.0%})">{face(r.favorite, "tr-fav")}</div>')
+    cols_html.append(
+        f'<div class="tr-col" title="{tip}"><div class="tr-track">{fav}'
+        f'<div class="tr-bar" style="height:{r.champ_prob / scale:.1%};background:{shade};animation-delay:{i * 0.04:.2f}s">'
+        f'<div class="tr-pct">{r.champ_prob:.0%}</div>{face(r.champion, "tr-face")}</div></div>'
+        f'<div class="tr-label">{r.label}</div></div>')
+style.html(f'<div class="tr-chart">{"".join(cols_html)}</div>'
+           '<div class="tr-legend">Photo on each bar: the champion · Small gray photo: the model\'s favorite, '
+           'when they didn\'t win · Hover any bar for details</div>')
 
 # ---------- Results list ----------
 style.section("Every result")

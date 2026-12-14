@@ -2,44 +2,97 @@ import datetime as dt
 import streamlit as st
 import style
 from data_utils import load
+from wiki import photo_url
 
 AO_START = dt.date(2027, 1, 17)
-WITHDRAWN = {"Jannik Sinner": "knee surgery"}
+# From the official entry list (published December 2026). Add any later withdrawals here.
+NOT_ENTERED = {"Jannik Sinner": "knee surgery"}
 
 players = load("players")
 backtest = load("backtest_slams.csv")
 days = (AO_START - dt.date.today()).days
 
-style.hero("Australian Open 2027 · Melbourne",
-           "The title race<br>is wide open.",
-           "Two-time champion Jannik Sinner is out after knee surgery. "
-           f"Here's who the model rates strongest on hard courts, {days} days before the first ball.")
-style.html("".join(f'<span class="pill">Not playing: {n} ({why})</span> ' for n, why in WITHDRAWN.items()))
+style.hero("Australian Open 2027 · 17–31 January",
+           'Who will win the<br><span class="grad">Australian Open?</span>',
+           "We studied every professional match since 1990 to score each player's strength, "
+           "then used it to predict how the tournament could unfold.",
+           chips=[f"{days} days to go", "128 players", "Melbourne, Australia"])
 
-style.section("The contenders", "Ranked by hard-court Elo, the strongest predictor in the model.")
-top = (players[players.active & ~players.name.isin(WITHDRAWN)]
-       .sort_values("elo_hard", ascending=False).head(6).reset_index(drop=True))
-cols = st.columns(3)
-for i, p in top.iterrows():
-    details = (f"{p.slam_titles} Slam titles · {p.titles} titles · "
-               f"{p.win_rate_hard:.0%} career win rate on hard courts")
-    cols[i % 3].markdown(style.card(f"#{i + 1}", p["name"], p.ioc, f"{p.elo_hard:,.0f}",
-                                    "Hard-court Elo", details), unsafe_allow_html=True)
+# ---------- The favorites (entered players only) ----------
+style.section("The favorites",
+              "Ranked by strength score on hard courts, the surface used in Melbourne. A higher score means "
+              "a stronger player, and the bar compares each player with the top favorite.")
+field = (players[players.active & ~players.name.isin(NOT_ENTERED)]
+         .sort_values("elo_hard", ascending=False).head(7).reset_index(drop=True))
+best, floor = field.elo_hard.iloc[0], 1800
 
-style.section("A model with a track record", "Tested on every Grand Slam since 2022, before each one began.")
+
+def strength_bar(score):
+    return max(0.0, min(1.0, (score - floor) / (best - floor)))
+
+
+tiles = []
+for i, p in field.iterrows():
+    size = "big" if i == 0 else "wide" if i <= 2 else ""
+    facts = f"{p.slam_titles} Grand Slam titles · wins {p.win_rate_hard:.0%} of matches on hard courts" if size else ""
+    tiles.append(style.tile(size, f"Favorite No. {i + 1}", p["name"], f"{p.elo_hard:,.0f}", "Strength score",
+                            facts, ioc=p.ioc, photo=photo_url(p["name"]) if size else None,
+                            meter=strength_bar(p.elo_hard)))
+absent = " ".join(f"Not in the field: <b>{n}</b> ({why}), the only top-100 player missing from the official entry list."
+                  for n, why in NOT_ENTERED.items())
+style.bento(tiles, note=absent)
+
+# ---------- Does it work? ----------
 top3 = (backtest.champ_rank <= 3).sum()
-c1, c2, c3 = st.columns(3)
-c1.markdown(style.stat(f"{top3}/{len(backtest)}", "Slam champions ranked in the model's top 3"), unsafe_allow_html=True)
-c2.markdown(style.stat(f"{backtest.match_acc.mean():.0%}", "of Slam matches called correctly"), unsafe_allow_html=True)
-c3.markdown(style.stat(f"{players.matches.sum() // 2 // 1000}k+", "matches analyzed since 1990"), unsafe_allow_html=True)
+style.band("Does it actually work?", [
+    (f"{top3} of {len(backtest)}", "In the last 20 Grand Slams, the eventual winner was in our top 3 before the tournament began."),
+    (f"{backtest.match_acc.mean() * 10:.0f} in 10", "Grand Slam matches where the player we favored went on to win."),
+    (f"{players.matches.sum() // 2 // 1000}k+", "professional matches studied, going back to 1990."),
+])
 
-style.section("How it works")
-steps = [("01", "Rate every player", "Elo ratings for overall and surface-specific strength, updated after every match since 1990."),
-         ("02", "Predict every match", "A calibrated model adds head-to-head records and current condition: form, fatigue and rust."),
-         ("03", "Play the tournament", "The full 128-player draw is simulated 10,000 times to estimate each player's title chances.")]
+# ---------- How it works ----------
+style.section("How it works", "No tennis expertise needed. Three simple steps:")
+steps = [("1", "Score every player",
+          "Every win and loss since 1990 updates a player's strength score. Beating a top player earns "
+          "far more than beating a newcomer."),
+         ("2", "Predict each match",
+          "For any two players, we compare their strength scores, their past meetings and how fit and "
+          "in-form they are right now."),
+         ("3", "Play it out 10,000 times",
+          "We play the whole tournament on a computer 10,000 times. A player who wins 2,500 of them "
+          "has a 25% chance of lifting the trophy.")]
 cols = st.columns(3)
 for col, (num, title, text) in zip(cols, steps):
-    col.markdown(f'<div class="card"><div class="rank">{num}</div><div class="name">{title}</div>'
+    col.markdown(f'<div class="card"><div class="rank">Step {num}</div><div class="name">{title}</div>'
                  f'<div class="details">{text}</div></div>', unsafe_allow_html=True)
+
+# ---------- FAQ ----------
+style.section("Good questions")
+with st.expander("What is a strength score?"):
+    st.write("It's a rating that goes up when a player wins and down when they lose. How much it moves "
+             "depends on the opponent: beating the world No. 1 is worth much more than beating someone "
+             "ranked 300th. Chess has used the same idea, called an Elo rating, for decades.")
+with st.expander("Why is the ranking different from the official ATP ranking?"):
+    st.write("The ATP ranking counts points from the last 12 months, which can drop sharply when a "
+             "player is injured. The strength score measures how good a player actually is, based on "
+             "who they've beaten, and we keep a separate score for each surface.")
+with st.expander("If a player is the favorite, why might they still lose?"):
+    st.write("Because winning a Grand Slam means winning seven matches in a row. Even a player with a "
+             "strong chance in every single match can stumble once, and one bad day ends the tournament.")
+with st.expander("When will you predict the actual winner?"):
+    st.write("The official draw, showing who plays whom, is published a few days before the tournament. "
+             "Once it's out, we'll simulate the real draw and show every player's chance of winning the title.")
+
+# ---------- Explore ----------
+style.section("Explore")
+links = [("views/faceoff.py", "Face-off", ":material/sports_tennis:", "Pick any two players and see who's likely to win."),
+         ("views/players.py", "Players", ":material/person:", "Career stats, bios and rivals for 950+ players."),
+         ("views/time_machine.py", "Time machine", ":material/history:", "Watch 30 years of the world's best rise and fall."),
+         ("views/track_record.py", "Track record", ":material/verified:", "How our predictions did at past Grand Slams.")]
+cols = st.columns(4)
+for col, (page, label, icon, desc) in zip(cols, links):
+    with col:
+        st.page_link(page, label=label, icon=icon)
+        st.caption(desc)
 
 style.footer()
